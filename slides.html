@@ -1,0 +1,766 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>リピート率30%→60%を実現する仕組みづくり</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Noto+Sans+JP:wght@300;400;500;700;900&display=swap" rel="stylesheet">
+  <style>
+    *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+
+    :root {
+      --blue:    #2563EB;
+      --blue-d:  #1D4ED8;
+      --blue-lt: #EFF6FF;
+      --green:   #16A34A;
+      --green-lt:#F0FDF4;
+      --amber:   #D97706;
+      --amber-lt:#FFFBEB;
+      --red:     #DC2626;
+      --red-lt:  #FEF2F2;
+      --gray-50: #F9FAFB;
+      --gray-100:#F3F4F6;
+      --gray-200:#E5E7EB;
+      --gray-400:#9CA3AF;
+      --gray-500:#6B7280;
+      --gray-600:#4B5563;
+      --gray-700:#374151;
+      --gray-800:#1F2937;
+      --gray-900:#111827;
+    }
+
+    html, body {
+      height: 100%;
+      font-family: 'Noto Sans JP', sans-serif;
+      background: #0F172A;
+      overflow: hidden;
+    }
+
+    @media (max-width: 640px) {
+      html, body { overflow: auto; height: auto; }
+    }
+
+    /* ── スライドラッパー ── */
+    .deck {
+      width: 100vw;
+      height: 100vh;
+      position: relative;
+    }
+
+    @media (max-width: 640px) {
+      .deck { height: auto; min-height: 100vh; }
+    }
+
+    .slide {
+      position: absolute;
+      inset: 0;
+      display: none;
+      flex-direction: column;
+      justify-content: center;
+      align-items: center;
+      padding: clamp(24px, 4vw, 64px);
+      padding-bottom: clamp(80px, 10vw, 100px);
+      animation: fadeIn .35s ease;
+    }
+    .slide.active { display: flex; }
+
+    @media (max-width: 640px) {
+      .slide {
+        position: relative;
+        display: none;
+        min-height: 100vh;
+        justify-content: flex-start;
+        padding: 48px 20px 100px;
+        overflow-y: auto;
+      }
+      .slide.active { display: flex; }
+    }
+
+    @keyframes fadeIn {
+      from { opacity: 0; transform: translateY(12px); }
+      to   { opacity: 1; transform: translateY(0); }
+    }
+
+    /* ── ナビゲーション ── */
+    .nav {
+      position: fixed;
+      bottom: 28px;
+      left: 50%;
+      transform: translateX(-50%);
+      display: flex;
+      align-items: center;
+      gap: 16px;
+      z-index: 100;
+      background: rgba(0,0,0,0.8);
+      backdrop-filter: blur(12px);
+      border: 1px solid rgba(255,255,255,0.1);
+      border-radius: 999px;
+      padding: 10px 20px;
+    }
+    .nav button {
+      background: none;
+      border: none;
+      color: #fff;
+      font-size: 18px;
+      cursor: pointer;
+      width: 36px; height: 36px;
+      border-radius: 50%;
+      display: grid; place-items: center;
+      transition: background .2s;
+    }
+    .nav button:hover { background: rgba(255,255,255,0.15); }
+    .nav button:disabled { opacity: 0.3; cursor: default; }
+    .nav .counter {
+      color: rgba(255,255,255,0.85);
+      font-size: 13px;
+      min-width: 60px;
+      text-align: center;
+    }
+
+    /* スライド番号インジケーター */
+    .dots {
+      position: fixed;
+      right: 24px;
+      top: 50%;
+      transform: translateY(-50%);
+      display: flex;
+      flex-direction: column;
+      gap: 8px;
+      z-index: 100;
+    }
+    .dot {
+      width: 6px; height: 6px;
+      border-radius: 50%;
+      background: rgba(255,255,255,0.25);
+      transition: all .3s;
+      cursor: pointer;
+    }
+    .dot.active {
+      background: #fff;
+      transform: scale(1.5);
+    }
+
+    /* ── スライド共通レイアウト ── */
+    .slide-inner {
+      width: 100%;
+      max-width: 900px;
+    }
+
+    .label {
+      display: inline-flex;
+      align-items: center;
+      gap: 8px;
+      font-size: 11px;
+      font-weight: 700;
+      letter-spacing: 0.15em;
+      text-transform: uppercase;
+      margin-bottom: 16px;
+    }
+    .label .pill {
+      padding: 3px 12px;
+      border-radius: 999px;
+      font-size: 10px;
+    }
+
+    h2 {
+      font-size: clamp(22px, 4vw, 36px);
+      font-weight: 900;
+      line-height: 1.3;
+      margin-bottom: 12px;
+    }
+    .subtitle {
+      font-size: clamp(13px, 2vw, 15px);
+      line-height: 1.7;
+      margin-bottom: 32px;
+    }
+
+    /* ── SLIDE 1: 表紙 ── */
+    #s1 {
+      background: linear-gradient(135deg, #0F172A 0%, #1E3A5F 50%, #0F172A 100%);
+    }
+    #s1::before {
+      content: '';
+      position: absolute;
+      width: 600px; height: 600px;
+      background: radial-gradient(circle, rgba(37,99,235,.25) 0%, transparent 70%);
+      top: -100px; right: -100px;
+      pointer-events: none;
+    }
+    .cover-tag {
+      display: inline-block;
+      border: 1px solid rgba(255,255,255,0.25);
+      border-radius: 999px;
+      padding: 5px 18px;
+      font-size: 11px;
+      color: rgba(255,255,255,0.7);
+      letter-spacing: 0.1em;
+      margin-bottom: 28px;
+    }
+    #s1 h1 {
+      font-size: clamp(24px, 5vw, 44px);
+      font-weight: 900;
+      color: #fff;
+      line-height: 1.25;
+      margin-bottom: 20px;
+    }
+    #s1 h1 span { color: #60A5FA; }
+    #s1 .sub {
+      font-size: 15px;
+      color: rgba(255,255,255,0.55);
+      margin-bottom: 48px;
+    }
+    .cover-meta {
+      display: flex;
+      gap: 32px;
+      font-size: 13px;
+      color: rgba(255,255,255,0.45);
+      flex-wrap: wrap;
+    }
+    .cover-meta div { white-space: nowrap; }
+    .cover-meta span { color: rgba(255,255,255,0.7); }
+
+    /* ── SLIDE 2: Goal ── */
+    #s2 { background: #fff; }
+    #s2 .label { color: var(--blue); }
+    #s2 .label .pill { background: var(--blue-lt); color: var(--blue); }
+    #s2 h2 { color: var(--gray-900); }
+    #s2 .subtitle { color: #111827; }
+
+    .metric-row {
+      display: flex;
+      gap: 20px;
+      flex-wrap: wrap;
+    }
+    .metric-card {
+      flex: 1;
+      min-width: 140px;
+      background: var(--blue-lt);
+      border: 1px solid #BFDBFE;
+      border-radius: 16px;
+      padding: 24px 20px;
+      text-align: center;
+    }
+    .metric-card .val {
+      font-size: clamp(28px, 5vw, 40px);
+      font-weight: 900;
+      color: var(--blue);
+      line-height: 1;
+      margin-bottom: 8px;
+    }
+    .metric-card .unit { font-size: 14px; color: #111827; }
+
+    /* ── SLIDE 3: Current ── */
+    #s3 { background: var(--gray-50); }
+    #s3 .label { color: var(--gray-500); }
+    #s3 .label .pill { background: var(--gray-200); color: var(--gray-500); }
+    #s3 h2 { color: var(--gray-900); }
+    #s3 .subtitle { color: #111827; }
+
+    .current-grid {
+      display: grid;
+      grid-template-columns: repeat(3, 1fr);
+      gap: 16px;
+    }
+    .c-card {
+      background: #fff;
+      border: 1px solid var(--gray-200);
+      border-radius: 12px;
+      padding: 20px;
+      text-align: center;
+    }
+    .c-card.bad { border-color: #FECACA; background: var(--red-lt); }
+    .c-card .val {
+      font-size: clamp(22px, 3.5vw, 32px);
+      font-weight: 900;
+      color: var(--gray-800);
+      margin-bottom: 6px;
+    }
+    .c-card.bad .val { color: var(--red); }
+    .c-card.ok  .val { color: var(--green); }
+    .c-card .lbl { font-size: 12px; color: #111827; }
+
+    /* ── SLIDE 4: Problem ── */
+    #s4 { background: #fff; }
+    #s4 .label { color: var(--red); }
+    #s4 .label .pill { background: var(--red-lt); color: var(--red); }
+    #s4 h2 { color: var(--gray-900); }
+
+    .bridge-box {
+      background: var(--gray-50);
+      border-left: 4px solid var(--blue);
+      border-radius: 0 12px 12px 0;
+      padding: 18px 20px;
+      font-size: 14px;
+      color: var(--gray-700);
+      margin-bottom: 24px;
+      line-height: 1.75;
+    }
+    .evidence-list {
+      display: flex;
+      flex-direction: column;
+      gap: 12px;
+    }
+    .ev-item {
+      display: flex;
+      align-items: flex-start;
+      gap: 12px;
+      background: var(--red-lt);
+      border: 1px solid #FECACA;
+      border-radius: 10px;
+      padding: 14px 18px;
+      font-size: 14px;
+      color: var(--gray-700);
+    }
+    .ev-item::before {
+      content: '▶';
+      color: var(--red);
+      font-size: 10px;
+      margin-top: 3px;
+      flex-shrink: 0;
+    }
+
+    /* ── SLIDE 5: Solution ── */
+    #s5 { background: var(--gray-50); }
+    #s5 .label { color: var(--green); }
+    #s5 .label .pill { background: var(--green-lt); color: var(--green); }
+    #s5 h2 { color: var(--gray-900); }
+    #s5 .subtitle { color: #111827; }
+
+    .sol-pair {
+      display: grid;
+      grid-template-columns: 1fr 40px 1fr;
+      align-items: center;
+      gap: 16px;
+      margin-bottom: 16px;
+    }
+    .sol-box {
+      border-radius: 12px;
+      padding: 18px 20px;
+    }
+    .sol-box.issue {
+      background: var(--amber-lt);
+      border: 1px solid #FCD34D;
+    }
+    .sol-box.answer {
+      background: var(--green-lt);
+      border: 1px solid #86EFAC;
+    }
+    .sol-box .tag {
+      font-size: 10px;
+      font-weight: 700;
+      letter-spacing: 0.1em;
+      margin-bottom: 6px;
+      display: block;
+    }
+    .issue .tag  { color: var(--amber); }
+    .answer .tag { color: var(--green); }
+    .sol-box h4  { font-size: 14px; font-weight: 700; color: var(--gray-900); margin-bottom: 4px; }
+    .sol-box p   { font-size: 12px; color: var(--gray-600); }
+    .sol-arrow {
+      text-align: center;
+      font-size: 22px;
+      font-weight: 900;
+      color: #fff;
+      background: var(--blue);
+      width: 36px; height: 36px;
+      border-radius: 50%;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      margin: 0 auto;
+    }
+
+    /* ── SLIDE 6: Impact ── */
+    #s6 { background: #fff; }
+    #s6 .label { color: var(--blue); }
+    #s6 .label .pill { background: var(--blue-lt); color: var(--blue); }
+    #s6 h2 { color: var(--gray-900); }
+
+    .ba-grid {
+      display: grid;
+      grid-template-columns: 1fr 48px 1fr;
+      gap: 16px;
+      align-items: start;
+    }
+    .ba-col { border-radius: 16px; padding: 24px 20px; }
+    .ba-col.before {
+      background: var(--red-lt);
+      border: 1px solid #FECACA;
+    }
+    .ba-col.after {
+      background: var(--green-lt);
+      border: 1px solid #86EFAC;
+    }
+    .ba-tag {
+      font-size: 11px;
+      font-weight: 700;
+      letter-spacing: 0.1em;
+      padding: 3px 12px;
+      border-radius: 999px;
+      display: inline-block;
+      margin-bottom: 16px;
+    }
+    .before .ba-tag { background: var(--red); color: #fff; }
+    .after  .ba-tag { background: var(--green); color: #fff; }
+    .ba-item {
+      display: flex;
+      align-items: flex-start;
+      gap: 8px;
+      font-size: 13px;
+      padding: 6px 0;
+      color: var(--gray-700);
+      border-bottom: 1px solid rgba(0,0,0,.06);
+    }
+    .ba-item:last-child { border-bottom: none; }
+    .ba-item .icon { flex-shrink: 0; font-size: 14px; margin-top: 1px; }
+    .ba-center { display: flex; flex-direction: column; justify-content: center; align-items: center; gap: 4px; }
+    .ba-center .arr {
+      font-size: 22px;
+      font-weight: 900;
+      color: #fff;
+      background: var(--blue);
+      width: 40px; height: 40px;
+      border-radius: 50%;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+    }
+
+    /* ── SLIDE 7: Next Step ── */
+    #s7 {
+      background: linear-gradient(135deg, #0F172A 0%, #1E3A5F 50%, #0F172A 100%);
+    }
+    #s7 .label { color: #93C5FD; }
+    #s7 .label .pill { background: rgba(37,99,235,.3); color: #93C5FD; }
+    #s7 h2 { color: #fff; }
+    #s7 .subtitle { color: rgba(255,255,255,0.6); }
+
+    .steps {
+      display: grid;
+      grid-template-columns: repeat(3, 1fr);
+      gap: 16px;
+    }
+    .step-card {
+      background: rgba(255,255,255,0.07);
+      border: 1px solid rgba(255,255,255,0.12);
+      border-radius: 16px;
+      padding: 24px 20px;
+      position: relative;
+      overflow: hidden;
+    }
+    .step-card::before {
+      content: '';
+      position: absolute;
+      top: 0; left: 0; right: 0;
+      height: 3px;
+    }
+    .step-card:nth-child(1)::before { background: #60A5FA; }
+    .step-card:nth-child(2)::before { background: #34D399; }
+    .step-card:nth-child(3)::before { background: #FBBF24; }
+    .step-num {
+      font-size: 11px;
+      font-weight: 700;
+      letter-spacing: 0.1em;
+      color: rgba(255,255,255,0.4);
+      margin-bottom: 10px;
+    }
+    .step-card h4 {
+      font-size: 15px;
+      font-weight: 700;
+      color: #fff;
+      margin-bottom: 10px;
+    }
+    .step-card p {
+      font-size: 12px;
+      color: rgba(255,255,255,0.55);
+      line-height: 1.7;
+    }
+
+    /* ── モバイル ── */
+    @media (max-width: 640px) {
+      /* グリッド縦並び */
+      .current-grid { grid-template-columns: repeat(2, 1fr); gap: 10px; }
+      .ba-grid      { grid-template-columns: 1fr; gap: 8px; }
+      .sol-pair     { grid-template-columns: 1fr; gap: 8px; }
+      .steps        { grid-template-columns: 1fr; gap: 12px; }
+      .metric-row   { gap: 10px; }
+      .metric-row .metric-card { min-width: 0; }
+
+      /* 矢印を下向きに */
+      .sol-arrow { transform: rotate(90deg); width: 32px; height: 32px; font-size: 18px; margin: 0 auto; }
+      .ba-center { flex-direction: row; justify-content: center; }
+      .ba-center .arr { transform: rotate(90deg); width: 36px; height: 36px; }
+
+      /* フォント調整 */
+      h2   { font-size: 20px; margin-bottom: 8px; }
+      .subtitle { font-size: 13px; margin-bottom: 16px; }
+      .metric-card .val { font-size: 26px; }
+      .c-card .val { font-size: 20px; }
+      .sol-box h4 { font-size: 13px; }
+      .step-card h4 { font-size: 14px; }
+
+      /* 表紙 */
+      #s1 h1  { font-size: 22px; }
+      #s1 .sub { font-size: 13px; }
+      .cover-meta { flex-direction: column; gap: 6px; font-size: 12px; }
+
+      /* ドット非表示 */
+      .dots { display: none; }
+
+      /* ナビ */
+      .nav { bottom: 16px; padding: 8px 16px; }
+
+      /* bridge-box */
+      .bridge-box { font-size: 13px; }
+      .ev-item    { font-size: 13px; }
+    }
+  </style>
+</head>
+<body>
+
+<div class="deck">
+
+  <!-- SLIDE 1: 表紙 -->
+  <div class="slide active" id="s1">
+    <div class="slide-inner">
+      <div class="cover-tag">整体院様　資料　／　2026年4月26日</div>
+      <h1>リピート率<span>30%→60%</span>を<br>実現する仕組みづくり</h1>
+      <p class="sub">お話を伺い、現状を整理しました</p>
+      <div class="cover-meta">
+        <div>業種：<span>整体院（1人オーナー）</span></div>
+        <div>月商：<span>40万円 → 65万円</span></div>
+      </div>
+    </div>
+  </div>
+
+  <!-- SLIDE 2: Goal -->
+  <div class="slide" id="s2">
+    <div class="slide-inner">
+      <div class="label"><span class="pill">01 / GOAL</span> 目指す状態</div>
+      <h2>リピーターが自然に増える状態へ</h2>
+      <p class="subtitle">
+        施術の価値を感じた患者さんが、仕組みによって自然と戻ってくる状態。<br>
+        安定した経営の土台は「新規集客」ではなく「リピートの仕組み」にある、と整理できました。
+      </p>
+      <div class="metric-row">
+        <div class="metric-card">
+          <div class="val">60<span style="font-size:22px">%</span></div>
+          <div class="unit">目標リピート率</div>
+        </div>
+        <div class="metric-card">
+          <div class="val">65<span style="font-size:22px">万円</span></div>
+          <div class="unit">目標月商</div>
+        </div>
+        <div class="metric-card">
+          <div class="val">仕組み化</div>
+          <div class="unit">フォロー体制</div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- SLIDE 3: Current -->
+  <div class="slide" id="s3">
+    <div class="slide-inner">
+      <div class="label"><span class="pill">02 / CURRENT</span> 現状</div>
+      <h2>新規は来ている、でも7割が離脱している</h2>
+      <p class="subtitle">
+        HPからの集客は機能しています。課題はその先にあります。
+      </p>
+      <div class="current-grid">
+        <div class="c-card ok">
+          <div class="val">5件</div>
+          <div class="lbl">新規問い合わせ（月）</div>
+        </div>
+        <div class="c-card ok">
+          <div class="val">200〜300</div>
+          <div class="lbl">HPアクセス数（月）</div>
+        </div>
+        <div class="c-card">
+          <div class="val">5〜6名</div>
+          <div class="lbl">1日の施術数</div>
+        </div>
+        <div class="c-card bad">
+          <div class="val">30%</div>
+          <div class="lbl">現在のリピート率</div>
+        </div>
+        <div class="c-card bad">
+          <div class="val">70%</div>
+          <div class="lbl">初回離脱率</div>
+        </div>
+        <div class="c-card bad">
+          <div class="val">口頭のみ</div>
+          <div class="lbl">フォロー体制</div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- SLIDE 4: Problem -->
+  <div class="slide" id="s4">
+    <div class="slide-inner">
+      <div class="label"><span class="pill">03 / PROBLEM</span> 本当の課題</div>
+      <h2>本当の課題はHPではなかった</h2>
+      <div class="bridge-box">
+        最初のご相談は「HPが古くて集客できていない」でした。<br>
+        しかし現状を分析すると、HPは検索1ページ目に表示され月5件の問い合わせが来ており<strong>集客は機能していた</strong>ことがわかりました。<br>
+        本当の課題は「<strong>来た人が戻ってこない</strong>」ことです。
+      </div>
+      <div class="evidence-list">
+        <div class="ev-item">新規は月5件来院しているが、リピート率は30%にとどまり7割が離脱</div>
+        <div class="ev-item">施術後のフォローは「2週間後にまた来てください」の口頭一言のみ</div>
+        <div class="ev-item">患者さんに「なぜ継続が必要か」が伝わる機会がゼロ</div>
+      </div>
+    </div>
+  </div>
+
+  <!-- SLIDE 5: Solution -->
+  <div class="slide" id="s5">
+    <div class="slide-inner">
+      <div class="label"><span class="pill">04 / SOLUTION</span> 解決の方向性</div>
+      <h2>2つの仕組みでリピートを設計する</h2>
+      <p class="subtitle">
+        課題に対応した解決策を、実現可能性の高い順に整理しました。
+      </p>
+
+      <div class="sol-pair">
+        <div class="sol-box issue">
+          <span class="tag">課題 ①</span>
+          <h4>施術後のフォロー体制がない</h4>
+          <p>口頭案内のみ。患者さんは忘れてしまう。</p>
+        </div>
+        <div class="sol-arrow">→</div>
+        <div class="sol-box answer">
+          <span class="tag">解決策 ①</span>
+          <h4>LINE自動フォロー</h4>
+          <p>お礼 ＋ 自宅ケア指導 ＋ 来院リマインドを自動配信</p>
+        </div>
+      </div>
+
+      <div class="sol-pair">
+        <div class="sol-box issue">
+          <span class="tag">課題 ②</span>
+          <h4>継続の理由が伝わっていない</h4>
+          <p>「1回で治った」と感じ、患者さんが戻らない。</p>
+        </div>
+        <div class="sol-arrow">→</div>
+        <div class="sol-box answer">
+          <span class="tag">解決策 ②</span>
+          <h4>施術計画書テンプレート</h4>
+          <p>初回時に継続理由と全体像を書面で共有する</p>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- SLIDE 6: Impact -->
+  <div class="slide" id="s6">
+    <div class="slide-inner">
+      <div class="label"><span class="pill">05 / IMPACT</span> 変化のイメージ</div>
+      <h2>仕組みが整うと、こう変わります</h2>
+
+      <div class="ba-grid">
+        <div class="ba-col before">
+          <span class="ba-tag">NOW</span>
+          <div class="ba-item"><span class="icon">✕</span>施術後は「また来てね」の一言だけ</div>
+          <div class="ba-item"><span class="icon">✕</span>継続の理由が患者さんに伝わっていない</div>
+          <div class="ba-item"><span class="icon">✕</span>リピート率 30%、初回で7割離脱</div>
+        </div>
+        <div class="ba-center">
+          <span class="arr">→</span>
+        </div>
+        <div class="ba-col after">
+          <span class="ba-tag">GOAL</span>
+          <div class="ba-item"><span class="icon">✓</span>LINE自動フォローで来院を仕組みで促す</div>
+          <div class="ba-item"><span class="icon">✓</span>施術計画書で継続への納得感をつくる</div>
+          <div class="ba-item"><span class="icon">✓</span>リピート率 60%、月商65万円の安定経営</div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- SLIDE 7: Next Step -->
+  <div class="slide" id="s7">
+    <div class="slide-inner">
+      <div class="label"><span class="pill">06 / NEXT STEP</span> 進め方</div>
+      <h2>まずLINEの設計から一緒に始めましょう</h2>
+      <p class="subtitle">
+        一つひとつ確実に整えていきます。Step 1 は今日から着手できます。
+      </p>
+      <div class="steps">
+        <div class="step-card">
+          <div class="step-num">STEP 01</div>
+          <h4>LINE公式アカウントの設計・設定</h4>
+          <p>まずLINE公式アカウントを開設し、基本操作を確認する（目安1時間）。初回来院時に患者さんがLINE登録できる導線を決める。</p>
+        </div>
+        <div class="step-card">
+          <div class="step-num">STEP 02</div>
+          <h4>施術計画書テンプレートの作成</h4>
+          <p>「なぜ継続が必要か・全体像はどうなるか」が1枚で伝わるシートを一緒に整える。初回来院時から患者さんに渡せる状態にする。</p>
+        </div>
+        <div class="step-card">
+          <div class="step-num">STEP 03</div>
+          <h4>来院リマインドの自動化</h4>
+          <p>LINEから次回来院のリマインドを自動配信できるよう設定する。ここまで整えば、リピートの仕組みが回りはじめる。</p>
+        </div>
+      </div>
+    </div>
+  </div>
+
+</div><!-- /deck -->
+
+<!-- ドットインジケーター -->
+<div class="dots" id="dots"></div>
+
+<!-- ナビゲーション -->
+<div class="nav">
+  <button id="prevBtn" onclick="go(-1)" disabled>&#8592;</button>
+  <span class="counter" id="counter">1 / 7</span>
+  <button id="nextBtn" onclick="go(1)">&#8594;</button>
+</div>
+
+<script>
+  const slides = document.querySelectorAll('.slide');
+  const total  = slides.length;
+  let cur = 0;
+
+  /* ドット生成 */
+  const dotsEl = document.getElementById('dots');
+  slides.forEach((_, i) => {
+    const d = document.createElement('div');
+    d.className = 'dot' + (i === 0 ? ' active' : '');
+    d.onclick = () => goTo(i);
+    dotsEl.appendChild(d);
+  });
+
+  function goTo(n) {
+    slides[cur].classList.remove('active');
+    dotsEl.children[cur].classList.remove('active');
+    cur = Math.max(0, Math.min(total - 1, n));
+    slides[cur].classList.add('active');
+    dotsEl.children[cur].classList.add('active');
+    document.getElementById('counter').textContent = (cur + 1) + ' / ' + total;
+    document.getElementById('prevBtn').disabled = cur === 0;
+    document.getElementById('nextBtn').disabled = cur === total - 1;
+  }
+
+  function go(dir) { goTo(cur + dir); }
+
+  /* キーボード操作 */
+  document.addEventListener('keydown', e => {
+    if (e.key === 'ArrowRight' || e.key === 'ArrowDown')  go(1);
+    if (e.key === 'ArrowLeft'  || e.key === 'ArrowUp')    go(-1);
+  });
+
+  /* スワイプ操作 */
+  let touchX = 0;
+  document.addEventListener('touchstart', e => { touchX = e.touches[0].clientX; });
+  document.addEventListener('touchend',   e => {
+    const diff = touchX - e.changedTouches[0].clientX;
+    if (Math.abs(diff) > 50) go(diff > 0 ? 1 : -1);
+  });
+</script>
+</body>
+</html>
